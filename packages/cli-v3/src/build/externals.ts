@@ -1,5 +1,4 @@
 import * as esbuild from "esbuild";
-import { makeRe } from "minimatch";
 import { access, mkdir, symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { readPackageJSON, resolvePackageJSON } from "pkg-types";
@@ -424,15 +423,13 @@ function discoverMaybeExternals(
   const external: Array<MaybeExternal> = [];
 
   for (const externalName of forcedExternal) {
-    const externalRegex = makeRe(externalName);
-
-    if (!externalRegex) {
+    if (!externalName) {
       continue;
     }
 
     external.push({
       raw: externalName,
-      filter: new RegExp(`^${externalName}$|${externalRegex.source}`),
+      filter: new RegExp(`^${externalName}$|${forcedExternalRegexSource(externalName)}`),
     });
   }
 
@@ -517,6 +514,18 @@ export function createExternalsBuildExtension(
       });
     },
   };
+}
+
+// Replaces minimatch's makeRe, which minimatch 11 removed. esbuild's Go regex engine rejects
+// the lookaheads makeRe emits for glob magic, so forced externals only ever worked as literal
+// package names; this escapes them exactly as makeRe did for a literal pattern.
+export function forcedExternalRegexSource(packageName: string): string {
+  const escaped = packageName
+    .split("/")
+    .map((part) => part.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&"))
+    .join("\\/");
+
+  return `^${escaped}$`;
 }
 
 function makeExternalRegexp(packageName: string): RegExp {

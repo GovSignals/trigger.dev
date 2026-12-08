@@ -44,6 +44,10 @@ import {
 import { type DeploymentInitiatedByCredential, type WorkerDeployment } from "@trigger.dev/database";
 import type { DeploymentAccessController } from "@trigger.dev/plugins";
 import { type PrismaClientOrTransaction } from "~/db.server";
+import {
+  ImageReferenceMismatchError,
+  resolveOverrideImageRef,
+} from "./initializeDeployment/resolveDeploymentImageRef";
 import { errAsync } from "neverthrow";
 
 const nanoid = customAlphabet("1234567890abcdefghijklmnopqrstuvwxyz", 8);
@@ -447,13 +451,39 @@ export class InitializeDeploymentService extends BaseService {
         environment.id,
         async (nextVersion) => {
           const [imageRefError, imageRefResult] = await tryCatch(
-            getDeploymentImageRef({
-              registry: registryConfig,
-              projectRef: environment.project.externalRef,
-              nextVersion,
-              environmentType: environment.type,
-              deploymentShortCode,
-            })
+            (async () => {
+              if (env.DEPLOY_IMAGE_OVERRIDE) {
+                // The override is the opt-in switch for the pre-built-image
+                // flow. When the caller supplies its own canonical
+                // imageReference (constrained to the override's
+                // registry/repository), honor it so the stamped image is
+                // deterministic instead of a function of this pod's boot-time
+                // override snapshot.
+                try {
+                  return {
+                    imageRef: resolveOverrideImageRef({
+                      override: env.DEPLOY_IMAGE_OVERRIDE,
+                      clientImageReference: payload.imageReference,
+                    }),
+                    isEcr: false,
+                    repoCreated: false,
+                  };
+                } catch (error) {
+                  if (error instanceof ImageReferenceMismatchError) {
+                    throw new ServiceValidationError(error.message);
+                  }
+                  throw error;
+                }
+              }
+
+              return getDeploymentImageRef({
+                registry: registryConfig,
+                projectRef: environment.project.externalRef,
+                nextVersion,
+                environmentType: environment.type,
+                deploymentShortCode,
+              });
+            })()
           );
 
           if (imageRefError) {
@@ -465,6 +495,12 @@ export class InitializeDeploymentService extends BaseService {
               type: payload.type,
               cause: imageRefError.message,
             });
+            // Surface a deliberate validation failure (e.g. a client
+            // imageReference that doesn't match the override repository) with
+            // its specific message rather than the generic fallback.
+            if (imageRefError instanceof ServiceValidationError) {
+              throw imageRefError;
+            }
             throw new ServiceValidationError("Failed to get deployment image ref");
           }
 

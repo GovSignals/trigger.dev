@@ -26,8 +26,8 @@ This template will fail the Helm deployment if external config is missing for re
 {{- if not .Values.s3.external.endpoint }}
 {{- fail "S3 external configuration is required when s3.deploy=false. Please provide s3.external.endpoint" }}
 {{- end }}
-{{- if and (not .Values.s3.external.existingSecret) (or (not .Values.s3.external.accessKeyId) (not .Values.s3.external.secretAccessKey)) }}
-{{- fail "S3 credentials are required when s3.deploy=false. Please provide either s3.external.existingSecret or both s3.external.accessKeyId and s3.external.secretAccessKey" }}
+{{- if and (not .Values.s3.external.useIam) (not .Values.s3.external.existingSecret) (or (not .Values.s3.external.accessKeyId) (not .Values.s3.external.secretAccessKey)) }}
+{{- fail "S3 credentials are required when s3.deploy=false. Please provide s3.external.existingSecret, both s3.external.accessKeyId and s3.external.secretAccessKey, or s3.external.useIam=true" }}
 {{- end }}
 {{- end }}
 {{/* When s3.deploy=true the MinIO root password is auto-generated into the datastore Secret and consumed via auth.existingSecret; set s3.auth.rootPassword to pin it. */}}
@@ -61,7 +61,7 @@ later in the same apply): it can only report on what it can read.
 {{- if and .Values.s3.deploy (not .Values.s3.auth.existingSecret) }}
 {{- $required = concat $required (list "s3-auth-access-key-id" "s3-auth-secret-access-key") }}
 {{- end }}
-{{- if and (not .Values.s3.deploy) (not .Values.s3.external.existingSecret) .Values.s3.external.accessKeyId }}
+{{- if and (not .Values.s3.deploy) (not .Values.s3.external.useIam) (not .Values.s3.external.existingSecret) .Values.s3.external.accessKeyId }}
 {{- $required = concat $required (list "s3-access-key-id" "s3-secret-access-key") }}
 {{- end }}
 {{- $found := lookup "v1" "Secret" .Release.Namespace .Values.secrets.existingSecret }}

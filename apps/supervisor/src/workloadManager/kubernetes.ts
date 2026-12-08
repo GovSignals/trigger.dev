@@ -21,6 +21,8 @@ import {
   withReservedSourcePorts,
   withRunnerSeccompProfile,
   withNodeSelector,
+  withWorkerVolumeMounts,
+  withWorkerVolumes,
 } from "./kubernetesPodSpec.js";
 import { rewriteImageRegistry } from "./imageRegistry.js";
 import { k8sCreateRefused, k8sErrorMessage, WorkloadNotCreatedError } from "./createErrors.js";
@@ -122,7 +124,10 @@ export class KubernetesWorkloadManager implements WorkloadManager {
 
     try {
       const orgOverride = env.KUBERNETES_ORG_PLACEMENT_OVERRIDES?.[opts.orgId];
-      const taggedPodSpec = this.addPlacementTags(this.#defaultPodSpec, opts.placementTags);
+      const taggedPodSpec = withWorkerVolumes(
+        this.addPlacementTags(this.#defaultPodSpec, opts.placementTags),
+        env.KUBERNETES_WORKER_VOLUMES
+      );
       const basePodSpec = withNodeSelector(taggedPodSpec, orgOverride?.nodeSelector);
 
       if (orgOverride?.nodeSelector) {
@@ -161,13 +166,20 @@ export class KubernetesWorkloadManager implements WorkloadManager {
               "app.kubernetes.io/part-of": "trigger-worker",
               "app.kubernetes.io/component": "create",
             },
+            ...(Object.keys(env.KUBERNETES_WORKER_POD_ANNOTATIONS).length > 0
+              ? {
+                  annotations: {
+                    ...env.KUBERNETES_WORKER_POD_ANNOTATIONS,
+                  } as Record<string, string>,
+                }
+              : {}),
           },
           spec: {
             ...podSpec,
             affinity: this.#getAffinity(opts),
             tolerations: this.#getTolerations(this.#isScheduledRun(opts), orgOverride?.tolerations),
             terminationGracePeriodSeconds: 60 * 60,
-            containers: [
+            containers: withWorkerVolumeMounts(env.KUBERNETES_WORKER_VOLUME_MOUNTS, [
               {
                 name: "run-controller",
                 image: rewriteImageRegistry(
@@ -181,11 +193,19 @@ export class KubernetesWorkloadManager implements WorkloadManager {
                   },
                 ],
                 resources: this.#getResourcesForMachine(opts.machine),
-                securityContext: runnerSecurityContext(
-                  env.KUBERNETES_RUNNER_SECURITY_CONTEXT,
-                  env.KUBERNETES_RUNNER_RUN_AS_USER,
-                  opts.runtime
-                ),
+                securityContext:
+                  Object.keys(env.KUBERNETES_WORKER_CONTAINER_SECURITY_CONTEXT).length > 0
+                    ? env.KUBERNETES_WORKER_CONTAINER_SECURITY_CONTEXT
+                    : runnerSecurityContext(
+                        env.KUBERNETES_RUNNER_SECURITY_CONTEXT,
+                        env.KUBERNETES_RUNNER_RUN_AS_USER,
+                        opts.runtime
+                      ),
+                ...(env.KUBERNETES_WORKER_ENV_FROM_SECRET
+                  ? {
+                      envFrom: [{ secretRef: { name: env.KUBERNETES_WORKER_ENV_FROM_SECRET } }],
+                    }
+                  : {}),
                 env: [
                   {
                     name: "TRIGGER_DEQUEUED_AT_MS",
@@ -316,7 +336,7 @@ export class KubernetesWorkloadManager implements WorkloadManager {
                     : []),
                 ],
               },
-            ],
+            ]),
           },
         },
       });
@@ -374,12 +394,19 @@ export class KubernetesWorkloadManager implements WorkloadManager {
   get #defaultPodSpec(): Omit<k8s.V1PodSpec, "containers"> {
     return {
       restartPolicy: "Never",
-      automountServiceAccountToken: false,
+      // Explicit control over service account token mounting (defaults to false for security)
+      automountServiceAccountToken: env.KUBERNETES_WORKER_AUTOMOUNT_SERVICE_ACCOUNT_TOKEN,
       imagePullSecrets: this.getImagePullSecrets(),
       ...(env.KUBERNETES_SCHEDULER_NAME
         ? {
             schedulerName: env.KUBERNETES_SCHEDULER_NAME,
           }
+        : {}),
+      ...(env.KUBERNETES_WORKER_SERVICE_ACCOUNT
+        ? { serviceAccountName: env.KUBERNETES_WORKER_SERVICE_ACCOUNT }
+        : {}),
+      ...(Object.keys(env.KUBERNETES_WORKER_POD_SECURITY_CONTEXT).length > 0
+        ? { securityContext: env.KUBERNETES_WORKER_POD_SECURITY_CONTEXT }
         : {}),
       ...(env.KUBERNETES_RUN_POD_PRIORITY_CLASS_NAME
         ? {

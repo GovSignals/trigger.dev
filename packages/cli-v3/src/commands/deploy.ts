@@ -1017,7 +1017,7 @@ async function _deployCommand(dir: string, options: DeployCommandOptions) {
   });
 }
 
-async function syncEnvVarsWithServer(
+export async function syncEnvVarsWithServer(
   apiClient: CliApiClient,
   projectRef: string,
   environmentSlug: string,

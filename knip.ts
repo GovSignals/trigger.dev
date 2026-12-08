@@ -73,6 +73,7 @@ export default {
     "packages/cli-v3": {
       entry: [
         "src/index.ts",
+        "src/internal.ts",
         "src/entryPoints/**/*.ts",
         "src/**/*-cjs.cts",
         "src/dev/devWatchdog.ts",

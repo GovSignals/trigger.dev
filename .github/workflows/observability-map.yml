@@ -40,7 +40,7 @@ jobs:
     # diff, warns that `before` is missing and reports the files in the last commit on main, which
     # nothing then consults. Skipping it there keeps the nightly off a job it does not need.
     if: github.event_name == 'pull_request'
-    runs-on: warp-ubuntu-latest-x64-2x
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       # Reading the pull request's comments, to find one an earlier push left. Read only: the write
@@ -168,7 +168,7 @@ jobs:
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' || needs.changes.outputs.package == 'true')
-    runs-on: warp-ubuntu-latest-x64-4x
+    runs-on: ubuntu-latest
     steps:
       - name: ⬇️ Checkout repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -202,7 +202,7 @@ jobs:
   # is required to wait for. See unit-tests-observability-map.yml and the obsmap filter.
   report:
     needs: changes
-    runs-on: warp-ubuntu-latest-x64-4x
+    runs-on: ubuntu-latest
     # Only this job comments, so only this job gets the write.
     permissions:
       contents: read

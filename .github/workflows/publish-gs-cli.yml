@@ -1,0 +1,104 @@
+name: Publish GovSignals CLI
+
+# Builds the trigger.dev CLI (packages/cli-v3) at a gs-cli-* tag and attaches
+# the packed tarball and its SHA-256 to a GitHub Release. GovSignals image
+# builds (the Tasks image's build.sh and the register-tasks Dockerfile) download
+# it by URL and check the checksum, instead of cloning and building the CLI.
+#
+# To release: commit to the gs-cli-* branch, then push a new tag such as
+# gs-cli-4.8.10-2 (the CLI version, then a GovSignals build number). A tag push
+# runs the workflow file at the tagged commit, so a new gs-cli-* branch (for
+# example one based on a newer upstream) must carry this file. A release is
+# never replaced: cut a new tag instead.
+
+on:
+  push:
+    tags:
+      - "gs-cli-*"
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs the dependency install and build with a read-only token.
+  build:
+    name: Build the CLI
+    if: github.repository == 'GovSignals/trigger.dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: ⬇️ Checkout repo
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: ⎔ Setup pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+
+      - name: ⎔ Setup node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24.22.1
+
+      - name: 📥 Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # internal-packages/database imports ../generated/prisma, which exists
+      # only after `prisma generate`.
+      - name: 📀 Generate Prisma client
+        run: pnpm exec prisma generate
+        working-directory: internal-packages/database
+
+      - name: 📀 Generate the run-ops Prisma client
+        run: pnpm exec prisma generate
+        working-directory: internal-packages/run-ops-database
+
+      - name: 🔨 Build the CLI
+        run: pnpm run --filter "trigger.dev..." build
+
+      - name: 📦 Pack
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/cli"
+          (cd packages/cli-v3 && pnpm pack --pack-destination "$RUNNER_TEMP/cli")
+          cd "$RUNNER_TEMP/cli"
+          tarball="$(ls trigger.dev-*.tgz)"
+          sha256sum "$tarball" > "$tarball.sha256"
+          cat "$tarball.sha256"
+
+      - name: ⬆️ Upload the packed CLI
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cli
+          path: ${{ runner.temp }}/cli/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only this job can write: it publishes what the build job packed and runs
+  # no repository code.
+  release:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: ⬇️ Download the packed CLI
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: cli
+          path: cli
+
+      - name: 🔍 Check the checksum
+        working-directory: cli
+        run: sha256sum -c trigger.dev-*.tgz.sha256
+
+      - name: 🚀 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" cli/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
+            --notes "trigger.dev CLI built from \`$TAG\` (${GITHUB_SHA}) for GovSignals image builds. Download the tarball and check it against the .sha256 file."

@@ -14,7 +14,7 @@ jobs:
     name: "🧪 Unit Tests: Observability Map"
     # No containers and no database: the package is a static analyser over source text, so the
     # suite is CPU bound on parsing the route tree and needs nothing the runner does not have.
-    runs-on: warp-ubuntu-latest-x64-4x
+    runs-on: ubuntu-latest
     steps:
       - name: ⬇️ Checkout repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

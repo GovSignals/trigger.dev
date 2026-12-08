@@ -16,7 +16,7 @@ jobs:
     name: "🧪 Unit Tests: Webapp"
     # Files run in parallel (half the cores) and share one Postgres per runner, so a
     # few machines are enough; per-file Redis and ClickHouse boots are what's left.
-    runs-on: warp-ubuntu-latest-x64-16x
+    runs-on: ubuntu-latest
     strategy:
       # one flaky shard shouldn't cancel its siblings - lets us re-run only the failed shard
       fail-fast: false
@@ -164,7 +164,7 @@ jobs:
     name: "📊 Merge Reports"
     if: ${{ !cancelled() }}
     needs: [unitTests]
-    runs-on: warp-ubuntu-latest-x64-2x
+    runs-on: ubuntu-latest
     steps:
       - name: ⬇️ Checkout repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
